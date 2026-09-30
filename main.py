@@ -235,9 +235,23 @@ def _delete_runs(run_ids: list[str]) -> None:
         st.session_state.pop(f"confirm_delete_{run_id}", None)
     st.session_state["select_all_runs"] = False
     st.session_state.pop("_confirm_bulk_delete", None)
-    st.session_state["_delete_notice"] = (
-        f"{deleted} üretim ve klasörü silindi." if deleted else "Silinecek kayıt bulunamadı."
+    st.session_state["_list_notice"] = (
+        f"{deleted} üretim ve klasörü silindi." if deleted else "Silinecek kayıt bulunamadı.",
+        "🗑️",
     )
+
+
+def _keep_run_callback(run_id: str) -> None:
+    """💾 Kaydet: işi kalıcı yapar (otomatik temizlikten korunur) ve adını yazar."""
+    run = storage.keep_run(run_id, st.session_state.get(f"title_{run_id}", ""))
+    if run is not None:
+        st.session_state["_list_notice"] = (f"“{storage.run_label(run)}” kaydedildi.", "💾")
+
+
+def _rename_run_callback(run_id: str) -> None:
+    run = storage.rename_run(run_id, st.session_state.get(f"title_{run_id}", ""))
+    if run is not None:
+        st.session_state["_list_notice"] = (f"İsim güncellendi: {storage.run_label(run)}", "✏️")
 
 
 def _remove_master_callback(slug: str) -> None:
@@ -585,6 +599,12 @@ st.divider()
 # Üretimi Başlat
 # ---------------------------------------------------------------------------
 run_mode = "standard" if api_mode == "standart" else "batch"
+unsaved_runs = storage.unsaved_finished_runs(profile["slug"])
+if unsaved_runs:
+    st.warning(
+        f"⚠️ Kaydedilmemiş {len(unsaved_runs)} üretim var. Yeni görev başlatınca "
+        "görselleriyle birlikte silinecek; saklamak istediklerini aşağıdan **💾 Kaydet** ile kaydet."
+    )
 start_button = st.button(
     f"🚀 Üretimi Başlat ({MODE_LABELS[run_mode]} Mod)",
     type="primary",
@@ -620,6 +640,15 @@ if start_button:
         if duplicate:
             st.warning("Bu iş az önce başlatıldı; aşağıdaki 'Devam eden işler' bölümünden takip edebilirsin.")
         else:
+            # Kaydedilmemiş bitmiş işler yeni görevle birlikte silinir (devam edenlere dokunulmaz).
+            removed = storage.delete_unsaved_runs(profile["slug"])
+            for removed_id in removed:
+                st.session_state.pop(f"select_{removed_id}", None)
+                st.session_state.pop(f"title_{removed_id}", None)
+            if removed:
+                st.session_state["_list_notice"] = (
+                    f"Kaydedilmemiş {len(removed)} üretim silindi.", "🗑️"
+                )
             new_run = storage.create_run(
                 owner=profile["slug"],
                 mode=run_mode,
@@ -783,6 +812,9 @@ def _render_finished_run(run: dict, show_images_default: bool, size_bytes: int) 
         f"{MODE_LABELS[run['mode']]} · {ok_count}/{len(items)} görsel · {size_text} · "
         f"~${ok_count * price:.2f}"
     )
+    saved = storage.is_saved(run)
+    if not saved:
+        title += " · ⚠️ kaydedilmedi"
 
     # Prompt + varyasyon listesi görsellerin yanında da dursun (eski işlerde eksikse yaz).
     info_path = out_dir / storage.RUN_INFO_FILENAME
@@ -796,6 +828,35 @@ def _render_finished_run(run: dict, show_images_default: bool, size_bytes: int) 
         if run.get("error"):
             st.error(run["error"])
         st.caption(f"📁 `{out_dir}`")
+
+        # Kaydet (kaydedilmemişse) ya da ismi düzenle (kaydedilmişse).
+        name_col, action_col = st.columns([4, 1], vertical_alignment="bottom")
+        name_col.text_input(
+            "Görünen isim",
+            value=storage.run_label(run, 80),
+            key=f"title_{run['id']}",
+            max_chars=80,
+        )
+        if saved:
+            action_col.button(
+                "✏️ İsmi güncelle",
+                key=f"rename_{run['id']}",
+                width="stretch",
+                on_click=_rename_run_callback,
+                args=(run["id"],),
+            )
+        else:
+            action_col.button(
+                "💾 Kaydet",
+                key=f"keep_{run['id']}",
+                type="primary",
+                width="stretch",
+                on_click=_keep_run_callback,
+                args=(run["id"],),
+            )
+            st.caption(
+                "Kaydetmezsen yeni görev başlattığında bu üretim ve görselleri otomatik silinir."
+            )
 
         # Bu üretim neyle yapılmıştı? Prompt ve varyasyonlar burada.
         with st.container(border=True):
@@ -918,9 +979,9 @@ else:
     st.subheader("🖼️ Üretimler")
     st.caption("Henüz tamamlanan iş yok. Başlattığın işler bitince burada listelenir.")
 
-delete_notice = st.session_state.pop("_delete_notice", None)
-if delete_notice:
-    st.toast(delete_notice, icon="🗑️")
+list_notice = st.session_state.pop("_list_notice", None)
+if list_notice:
+    st.toast(list_notice[0], icon=list_notice[1])
 
 visible_count = st.session_state.get("_visible_runs", 10)
 visible_runs = finished_runs[:visible_count]

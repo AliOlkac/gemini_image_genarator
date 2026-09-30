@@ -169,7 +169,13 @@ def image_filename(index: int, variation: str, mime_type: str) -> str:
 
 
 def run_label(run: dict, max_len: int = 60) -> str:
-    """İşin listede görünecek adı: master prompt'un ilk virgüle kadarki kısmı."""
+    """
+    İşin listede görünecek adı: kullanıcı isim verdiyse o, yoksa master
+    prompt'un ilk virgüle kadarki kısmı.
+    """
+    title = " ".join((run.get("title") or "").split())
+    if title:
+        return title if len(title) <= max_len else title[:max_len].rstrip() + "…"
     prompt = " ".join((run.get("master_prompt") or "").split())
     name = prompt.split(",")[0].strip()
     if len(name) > max_len:
@@ -336,6 +342,53 @@ def list_runs(owner: str | None = None) -> list[dict]:
     return runs
 
 
+def is_saved(run: dict) -> bool:
+    """Bu özellikten önce oluşturulmuş işlerde alan yok: onlar kaydedilmiş sayılır."""
+    return bool(run.get("saved", True))
+
+
+def _clean_title(title: str | None) -> str | None:
+    cleaned = " ".join((title or "").split())[:80]
+    return cleaned or None
+
+
+def keep_run(run_id: str, title: str | None) -> dict | None:
+    """İşi kalıcı olarak kaydeder (otomatik temizlikten korunur) ve adını ayarlar."""
+    def apply(r: dict) -> None:
+        r["saved"] = True
+        r["title"] = _clean_title(title)
+
+    run = update_run(run_id, apply)
+    if run is not None:
+        write_run_info(run)
+    return run
+
+
+def rename_run(run_id: str, title: str | None) -> dict | None:
+    """Kaydedilmiş bir işin görünen adını değiştirir (boş bırakılırsa otomatik ada döner)."""
+    run = update_run(run_id, lambda r: r.update(title=_clean_title(title)))
+    if run is not None:
+        write_run_info(run)
+    return run
+
+
+def unsaved_finished_runs(owner: str) -> list[dict]:
+    """Bitmiş ama kaydedilmemiş işler. Devam eden işler (ör. bekleyen batch) dahil değil."""
+    return [
+        r for r in list_runs(owner=owner)
+        if r.get("status") in FINISHED_STATUSES and not is_saved(r)
+    ]
+
+
+def delete_unsaved_runs(owner: str) -> list[str]:
+    """Yeni görev başlarken çağrılır: kaydedilmemiş bitmiş işleri klasörleriyle siler."""
+    deleted = []
+    for run in unsaved_finished_runs(owner):
+        if delete_run(run["id"]):
+            deleted.append(run["id"])
+    return deleted
+
+
 def delete_run(run_id: str) -> bool:
     """
     İş kaydını ve o işe ait çıktı klasörünü KALICI olarak siler.
@@ -422,6 +475,9 @@ def create_run(
         "error": None,
         "hidden": False,
         "imported": False,
+        # Kullanıcı "Kaydet"e basana kadar geçici: yeni görev başlatılınca silinir.
+        "saved": False,
+        "title": None,
         "items": [
             {
                 "index": i,
@@ -475,6 +531,9 @@ def create_imported_run(
         "error": None,
         "hidden": False,
         "imported": True,
+        # Kurtarılan (parası ödenmiş) işler otomatik silinmesin.
+        "saved": True,
+        "title": None,
         "items": [],
         "batch": {
             "job_name": job_name,
@@ -526,6 +585,7 @@ def run_info_text(run: dict) -> str:
     lines = [
         "Gemini 2.5 Flash Image Batcher — üretim bilgisi",
         "=" * 50,
+        f"Ad             : {run_label(run, 80)}",
         f"Kullanıcı      : {run.get('owner', '?')}",
         f"Tarih          : {created_str}",
         f"Mod            : {mode}",
