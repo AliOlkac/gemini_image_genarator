@@ -31,11 +31,20 @@ DEFAULT_OUTPUT_DIR = "outputs"
 # ---------------------------------------------------------------------------
 # Model / fiyat
 # ---------------------------------------------------------------------------
-MODEL_NAME = "gemini-2.5-flash-image"
+# gemini-2.5-flash-image 2 Ekim 2026'da kapatıldı. Yerine kalıcı (GA) sürüm:
+# gemini-3.1-flash-image ("Nano Banana 2"). Önerilen gemini-3.1-flash-image-preview'un
+# resmi kapanış tarihi (25 Haziran 2026) geçtiği için preview kullanılmıyor.
+MODEL_NAME = "gemini-3.1-flash-image"
+LEGACY_MODEL_NAME = "gemini-2.5-flash-image"
 
-# Görsel başına: 1290 output token × $30/1M = $0.039. Batch %50 indirimli.
-PRICE_PER_IMAGE_STANDARD = 0.039
-PRICE_PER_IMAGE_BATCH = 0.0195
+# Görsel başına fiyat (USD): (standart, batch). Batch %50 indirimli.
+MODEL_PRICES = {
+    # 1K görsel = 1120 output token × $60/1M ≈ $0.067
+    "gemini-3.1-flash-image": (0.067, 0.0335),
+    # 1024px görsel = 1290 output token × $30/1M = $0.039
+    "gemini-2.5-flash-image": (0.039, 0.0195),
+}
+PRICE_PER_IMAGE_STANDARD, PRICE_PER_IMAGE_BATCH = MODEL_PRICES[MODEL_NAME]
 
 # Her HTTP isteği için üst süre (ms). Yoksa kopan bir bağlantı sonsuza kadar
 # bekleyebiliyor ve arayüz "tepkisiz" görünüyor.
@@ -55,6 +64,12 @@ API_KEY_ENV = "GEMINI_API_KEY"
 
 # .env.example, README ve start.ps1'deki şablon değerlerin parçaları.
 _PLACEHOLDER_TOKENS = ("YOUR_API_KEY", "YOUR_GEMINI_API_KEY", "API_KEY_HERE", "BURAYA")
+
+
+def price_per_image(model: str | None, mode: str) -> float:
+    """Bir işin görsel başı fiyatı. Model alanı olmayan eski işler 2.5 ile üretildi."""
+    standard, batch = MODEL_PRICES.get(model or LEGACY_MODEL_NAME, MODEL_PRICES[MODEL_NAME])
+    return batch if mode == "batch" else standard
 
 
 def build_prompt(master_prompt: str, variation: str, use_auto_prefix: bool) -> str:

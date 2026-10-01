@@ -549,6 +549,7 @@ class JobManager:
                 state=state,
                 job_created_at=job.create_time.timestamp() if job.create_time else None,
                 key_fp=fp,
+                model=(job.model or "").replace("models/", "") or None,
             )
             counts["imported"] += 1
 

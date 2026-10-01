@@ -1,7 +1,7 @@
 """
 main.py
 =======
-Gemini 2.5 Flash Image Batcher - Streamlit Arayüzü.
+Gemini Image Batcher - Streamlit Arayüzü.
 
 MİMARİ (v3):
     - Arayüz formu gösterir ve iş kaydı oluşturur; üretimi job_manager ARKA PLANDA
@@ -43,6 +43,7 @@ from app_config import (
     get_api_key,
     key_fingerprint,
     mask_key,
+    price_per_image,
     save_api_key,
 )
 from job_manager import HOSTNAME, PROCESS_TOKEN, get_manager
@@ -52,7 +53,7 @@ from job_manager import HOSTNAME, PROCESS_TOKEN, get_manager
 # Sayfa konfigürasyonu - tüm st.* çağrılarından ÖNCE gelmeli (Streamlit kuralı)
 # ---------------------------------------------------------------------------
 st.set_page_config(
-    page_title="Gemini 2.5 Flash Image Batcher",
+    page_title="Gemini Image Batcher",
     page_icon="🎨",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -264,7 +265,7 @@ def _remove_master_callback(slug: str) -> None:
 #                              PROFİL SEÇİMİ
 # ===========================================================================
 def _render_profile_picker() -> None:
-    st.title("🎨 Gemini 2.5 Flash Image Batcher")
+    st.title("🎨 Gemini Image Batcher")
     st.subheader("👤 Kim kullanıyor?")
     st.caption(
         "Her kullanıcının formu, referans görseli ve üretimleri ayrı tutulur. "
@@ -415,8 +416,7 @@ with st.sidebar:
 
     st.divider()
 
-    # FİYAT NOTU: Her görsel = 1290 output token × $30/1M = $0.039 (Standard).
-    # Batch %50 indirimle $0.0195/görsel.
+    # FİYAT NOTU: görsel başı fiyatlar app_config.MODEL_PRICES'ta (model bazında).
     if api_mode == "standart":
         st.success(
             "💡 **Standart API**\n\n"
@@ -469,7 +469,7 @@ with st.sidebar:
 # ===========================================================================
 #                                ANA SAYFA
 # ===========================================================================
-st.title("🎨 Gemini 2.5 Flash Image Batcher")
+st.title("🎨 Gemini Image Batcher")
 st.markdown(
     "Master görsel + Master prompt + Varyasyonlar ile toplu üretim. "
     "İşler arka planda çalışır; sayfayı yenilesen de kaldığı yerden görürsün."
@@ -804,7 +804,8 @@ def _render_finished_run(run: dict, show_images_default: bool, size_bytes: int) 
     ok_count = sum(1 for i in items if i["status"] == "ok")
     unfinished = [i for i in items if i["status"] in ("failed", "cancelled")]
     failed = [i for i in items if i["status"] == "failed"]
-    price = PRICE_PER_IMAGE_BATCH if run["mode"] == "batch" else PRICE_PER_IMAGE_STANDARD
+    # Model alanı olmayan eski işler 2.5 ile (eski fiyattan) üretilmişti.
+    price = price_per_image(run.get("model"), run["mode"])
 
     size_text = _fmt_size(size_bytes)
     title = (

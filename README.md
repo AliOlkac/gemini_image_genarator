@@ -1,6 +1,6 @@
 # Gemini Image Generator (Streamlit)
 
-`gemini-2.5-flash-image` ile toplu görsel üretimi: **Standart API** (anında) veya **Batch API** (daha ucuz, gecikmeli). Arayüz **Streamlit**.
+`gemini-3.1-flash-image` (Nano Banana 2) ile toplu görsel üretimi: **Standart API** (anında) veya **Batch API** (daha ucuz, gecikmeli). Arayüz **Streamlit**.
 
 ---
 
@@ -123,6 +123,7 @@ Tarayıcıda genelde `http://localhost:8501` açılır. Windows'ta `start.bat` d
 |-------|------------|
 | `streamlit` tanınmıyor | `Activate.ps1` ile venv açık mı kontrol edin; `python -m pip install -r requirements.txt` tekrar. |
 | `Uygulama Denetimi ilkesi bu dosyayı engelledi` | Windows, venv içindeki `pip.exe` / `streamlit.exe` kısayollarını engelliyor. Komutları `.\.venv\Scripts\python.exe -m pip ...` ve `.\.venv\Scripts\python.exe -m streamlit run main.py` şeklinde çalıştırın. |
+| `402 ... prepayment credits are depleted` | AI Studio → **Billing**'de Prepay bakiyesi 0 veya eksi. Hediye/Google Cloud kredileri yalnızca Prepay bakiyesi artıdayken kullanılır; **Buy credits** ile yükleyin (eksi bakiye yüklemeden düşülür). |
 | `429 RESOURCE_EXHAUSTED` | Ücretsiz kota / dakikalık limit; AI Studio’da plan ve limitlere bakın; eşzamanlı istek sayısını düşürün. |
 | API key hatası | `.env` dosyası proje kökünde mi, değişken adı tam `GEMINI_API_KEY` mi; Streamlit’i yeniden başlatın. |
 

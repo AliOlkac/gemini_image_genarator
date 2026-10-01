@@ -39,7 +39,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from app_config import DATA_DIR, PROJECT_ROOT
+from app_config import DATA_DIR, LEGACY_MODEL_NAME, MODEL_NAME, PROJECT_ROOT
 
 PROFILES_DIR = DATA_DIR / "profiles"
 RUNS_DIR = DATA_DIR / "runs"
@@ -475,6 +475,7 @@ def create_run(
         "error": None,
         "hidden": False,
         "imported": False,
+        "model": MODEL_NAME,
         # Kullanıcı "Kaydet"e basana kadar geçici: yeni görev başlatılınca silinir.
         "saved": False,
         "title": None,
@@ -503,6 +504,7 @@ def create_imported_run(
     state: str,
     job_created_at: float | None,
     key_fp: str,
+    model: str | None = None,
 ) -> dict:
     """
     Google hesabında bulunan ama bu uygulamanın takip etmediği bir batch job
@@ -531,6 +533,7 @@ def create_imported_run(
         "error": None,
         "hidden": False,
         "imported": True,
+        "model": model,
         # Kurtarılan (parası ödenmiş) işler otomatik silinmesin.
         "saved": True,
         "title": None,
@@ -583,12 +586,13 @@ def run_info_text(run: dict) -> str:
     status = _RUN_STATUS_TR.get(run.get("status"), run.get("status", "?"))
 
     lines = [
-        "Gemini 2.5 Flash Image Batcher — üretim bilgisi",
+        "Gemini Image Batcher — üretim bilgisi",
         "=" * 50,
         f"Ad             : {run_label(run, 80)}",
         f"Kullanıcı      : {run.get('owner', '?')}",
         f"Tarih          : {created_str}",
         f"Mod            : {mode}",
+        f"Model          : {run.get('model') or LEGACY_MODEL_NAME}",
         f"Durum          : {status} ({ok_count}/{len(items)} görsel)",
         f"Otomatik önek  : {'açık' if run.get('use_auto_prefix') else 'kapalı'}",
         f"İş kimliği     : {run.get('id', '?')}",
