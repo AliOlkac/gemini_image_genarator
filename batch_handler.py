@@ -95,7 +95,7 @@ class GeminiBatchHandler:
     yeni bir GeminiBatchHandler instance'ı oluşturmak en temiz yol.
     """
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, model: str = MODEL_NAME) -> None:
         """
         Args:
             api_key: Gemini API anahtarı (.env'den okunur).
@@ -114,6 +114,8 @@ class GeminiBatchHandler:
             api_key=api_key,
             http_options=types.HttpOptions(timeout=HTTP_TIMEOUT_MS),
         )
+        # Hangi görsel modeliyle üretilecek (arayüzden seçilir, iş kaydında durur).
+        self.model = model
 
         # State değişkenleri (sınıf bazlı; her instance kendi job'unu takip eder)
         self.master_file_uri: str | None = None      # Yüklenen master görselin URI'si
@@ -315,7 +317,7 @@ class GeminiBatchHandler:
 
         # Batch job oluştur. src parametresi yüklenen JSONL'in adı.
         batch_job = self.client.batches.create(
-            model=MODEL_NAME,
+            model=self.model,
             src=uploaded.name,
             config={"display_name": display_name},
         )

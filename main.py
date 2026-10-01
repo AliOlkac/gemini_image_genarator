@@ -37,12 +37,12 @@ import streamlit as st
 import storage
 from app_config import (
     DEFAULT_OUTPUT_DIR,
+    IMAGE_MODELS,
     MODEL_NAME,
-    PRICE_PER_IMAGE_BATCH,
-    PRICE_PER_IMAGE_STANDARD,
     get_api_key,
     key_fingerprint,
     mask_key,
+    model_label,
     price_per_image,
     save_api_key,
 )
@@ -96,6 +96,7 @@ FORM_DEFAULTS = {
     "max_workers": 3,
     "use_auto_prefix": True,
     "output_dir": DEFAULT_OUTPUT_DIR,
+    "model": MODEL_NAME,
 }
 # Aynı iş bu süre içinde tekrar başlatılırsa çift tıklama sayılır.
 DUPLICATE_WINDOW_SECONDS = 10
@@ -177,6 +178,8 @@ def _load_form_into_session(profile: dict) -> None:
         "widget_max_workers": int(min(5, max(1, int(form["max_workers"])))),
         "widget_auto_prefix": bool(form["use_auto_prefix"]),
         "widget_output_dir": str(form["output_dir"] or DEFAULT_OUTPUT_DIR),
+        # Listeden kaldırılmış bir model kayıtlıysa varsayılana dön.
+        "widget_model": form["model"] if form["model"] in IMAGE_MODELS else MODEL_NAME,
     }
     for widget_key, value in values.items():
         if switched or widget_key not in st.session_state:
@@ -196,6 +199,8 @@ def _load_run_into_form(run: dict) -> None:
     if variations:
         st.session_state["widget_variations"] = "\n".join(variations)
     st.session_state["widget_auto_prefix"] = bool(run.get("use_auto_prefix", True))
+    if run.get("model") in IMAGE_MODELS:
+        st.session_state["widget_model"] = run["model"]
 
     # Referans görselin kopyası iş klasöründe duruyor; profildeki görseli onunla değiştir.
     master_file = run.get("master_file")
@@ -368,6 +373,19 @@ with st.sidebar:
     st.divider()
     st.subheader("🎯 Üretim Modu")
 
+    selected_model = st.selectbox(
+        "🖼️ Görsel modeli",
+        options=list(IMAGE_MODELS),
+        format_func=lambda m: IMAGE_MODELS[m]["label"],
+        key="widget_model",
+        help=(
+            "Fiyatlar 1K görsel başınadır; Batch modunda yarı fiyat. Pro en kaliteli ama "
+            "2 kat pahalı, Lite en ucuzu. Preview sürümler deneme amaçlıdır; Google her an "
+            "kapatabilir."
+        ),
+    )
+    std_price, batch_price = IMAGE_MODELS[selected_model]["prices"]
+
     api_mode = st.radio(
         label="Hangi API ile üretim yapılacak?",
         options=["standart", "batch"],
@@ -422,12 +440,12 @@ with st.sidebar:
             "💡 **Standart API**\n\n"
             "- Anında sonuç (saniyeler)\n"
             "- Arka planda çalışır; sayfayı yenilemek işi durdurmaz\n"
-            f"- **~${PRICE_PER_IMAGE_STANDARD}/görsel** (tam fiyat)"
+            f"- **~${std_price}/görsel** (tam fiyat)"
         )
     else:
         st.warning(
             "⚠️ **Batch API**\n\n"
-            f"- **~${PRICE_PER_IMAGE_BATCH}/görsel** (%50 indirim)\n"
+            f"- **~${batch_price}/görsel** (%50 indirim)\n"
             "- Dakikalar - 24 saat arası sürebilir\n"
             "- Sayfayı kapatabilirsin; bitince otomatik indirilir"
         )
@@ -462,7 +480,7 @@ with st.sidebar:
                 else:
                     st.info("Takip edilmeyen yeni bir görsel batch işi bulunamadı.")
 
-    st.caption(f"Model: `{MODEL_NAME}`")
+    st.caption(f"Model: `{selected_model}`")
     st.caption("SDK: `google-genai`")
 
 
@@ -554,8 +572,8 @@ with col_right:
     # --- CANLI MALİYET TAHMİNİ ---
     if variations_list:
         _variation_count = len(variations_list)
-        _cost_standard = _variation_count * PRICE_PER_IMAGE_STANDARD
-        _cost_batch = _variation_count * PRICE_PER_IMAGE_BATCH
+        _cost_standard = _variation_count * std_price
+        _cost_batch = _variation_count * batch_price
         _try_rate = 36  # Yaklaşık USD/TRY - değişebilir
 
         cost_col1, cost_col2 = st.columns(2)
@@ -575,8 +593,8 @@ with col_right:
             )
         # \$: markdown iki $ arasını LaTeX formülü sanıp metni bozuyordu.
         st.caption(
-            f"📊 Hesap: {_variation_count} görsel × \\${PRICE_PER_IMAGE_STANDARD} (Standard) "
-            f"veya × \\${PRICE_PER_IMAGE_BATCH} (Batch). Kur yaklaşık {_try_rate} TL/USD varsayımı. "
+            f"📊 Hesap ({selected_model}): {_variation_count} görsel × \\${std_price} (Standard) "
+            f"veya × \\${batch_price} (Batch). Kur yaklaşık {_try_rate} TL/USD varsayımı. "
             "Input token maliyeti dahil değil (yaklaşık \\$0.0002/görsel - negligible)."
         )
 
@@ -588,6 +606,7 @@ _form_values = {
     "max_workers": int(max_workers),
     "use_auto_prefix": bool(use_auto_prefix),
     "output_dir": output_dir,
+    "model": selected_model,
 }
 if (profile.get("form") or {}) != _form_values:
     storage.update_profile(profile["slug"], lambda p: p.update(form=_form_values))
@@ -626,6 +645,7 @@ if start_button:
                 master_prompt.strip(),
                 "\n".join(variations_list),
                 str(use_auto_prefix),
+                selected_model,
                 profile["master"]["sha1"],
             ]).encode("utf-8")
         ).hexdigest()
@@ -663,6 +683,7 @@ if start_button:
                 fingerprint=fingerprint,
                 host=HOSTNAME,
                 process_token=PROCESS_TOKEN,
+                model=selected_model,
             )
             manager.start_run(new_run, api_key)
             st.toast(
@@ -829,6 +850,7 @@ def _render_finished_run(run: dict, show_images_default: bool, size_bytes: int) 
         if run.get("error"):
             st.error(run["error"])
         st.caption(f"📁 `{out_dir}`")
+        st.caption(f"🖼️ Model: {model_label(run.get('model'))}")
 
         # Kaydet (kaydedilmemişse) ya da ismi düzenle (kaydedilmişse).
         name_col, action_col = st.columns([4, 1], vertical_alignment="bottom")

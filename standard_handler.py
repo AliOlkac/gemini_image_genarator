@@ -92,7 +92,7 @@ class GeminiStandardHandler:
     ama güvenilirlik artar.
     """
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, model: str = MODEL_NAME) -> None:
         """
         Args:
             api_key: Gemini API anahtarı.
@@ -109,6 +109,8 @@ class GeminiStandardHandler:
             api_key=api_key,
             http_options=types.HttpOptions(timeout=HTTP_TIMEOUT_MS),
         )
+        # Hangi görsel modeliyle üretilecek (arayüzden seçilir, iş kaydında durur).
+        self.model = model
 
         # Master görsel: Files API yok; bellekte ham baytlar + MIME.
         self._master_image_bytes: bytes | None = None
@@ -218,7 +220,7 @@ class GeminiStandardHandler:
         # IMAGE tek başına çıktıyı görsele zorlar (metin üretimi devre dışı).
         # Kaynak: https://ai.google.dev/gemini-api/docs/image-generation
         response = self.client.models.generate_content(
-            model=MODEL_NAME,
+            model=self.model,
             contents=[user_content],
             # Sıcaklık bilerek ayarlanmıyor: Google, Gemini 3 modellerinde varsayılan
             # (1.0) değerin korunmasını öneriyor; düşük değer döngü/kalite sorunu yapabilir.

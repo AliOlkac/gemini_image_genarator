@@ -42,7 +42,7 @@ from google import genai
 from google.genai import types
 
 import storage
-from app_config import HTTP_TIMEOUT_MS, get_api_key, key_fingerprint
+from app_config import HTTP_TIMEOUT_MS, MODEL_NAME, get_api_key, key_fingerprint
 from async_saver import ImagePayload
 from batch_handler import BatchItemResult, GeminiBatchHandler
 from standard_handler import GeminiStandardHandler, StandardProgress
@@ -212,7 +212,7 @@ class JobManager:
                 storage.update_run(run_id, cancel_before_start)
                 return
 
-            handler = GeminiStandardHandler(api_key=api_key)
+            handler = GeminiStandardHandler(api_key=api_key, model=run.get("model") or MODEL_NAME)
             handler.upload_master_image(Path(run["output_dir"]) / run["master_file"])
             items_by_index = {item["index"]: item for item in run["items"]}
 
@@ -290,7 +290,7 @@ class JobManager:
                 storage.update_run(run_id, cancel_before_submit)
                 return
 
-            handler = GeminiBatchHandler(api_key=api_key)
+            handler = GeminiBatchHandler(api_key=api_key, model=run.get("model") or MODEL_NAME)
             handler.upload_master_image(Path(run["output_dir"]) / run["master_file"])
 
             # JSONL her iş için ayrı geçici dosyada (eskiden proje kökündeki tek

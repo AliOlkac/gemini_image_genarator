@@ -440,6 +440,7 @@ def create_run(
     fingerprint: str,
     host: str,
     process_token: str,
+    model: str = MODEL_NAME,
 ) -> dict:
     """
     Yeni iş kaydı + iş klasörü oluşturur. Master görselin bir kopyası iş
@@ -475,7 +476,7 @@ def create_run(
         "error": None,
         "hidden": False,
         "imported": False,
-        "model": MODEL_NAME,
+        "model": model,
         # Kullanıcı "Kaydet"e basana kadar geçici: yeni görev başlatılınca silinir.
         "saved": False,
         "title": None,

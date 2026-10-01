@@ -97,6 +97,7 @@ Tarayıcıda genelde `http://localhost:8501` açılır. Windows'ta `start.bat` d
 
 ## Nasıl çalışır?
 
+- **Model seçimi:** Sol menüdeki **🖼️ Görsel modeli** kutusundan modeli seçin: 3.1 Flash Image (önerilen), 3 Pro Image (en kaliteli, 2 kat pahalı), 3.1 Flash-Lite Image (en ucuz), bunların preview sürümleri ve kapanmakta olan 2.5 Flash Image. Maliyet tahmini seçilen modele göre hesaplanır; her işin hangi modelle üretildiği iş detayında ve `_bilgi.txt`'de yazar.
 - **Kullanıcı seçimi:** Açılışta isminizi seçin ya da yeni kullanıcı oluşturun. Her kullanıcının formu, referans görseli ve üretimleri ayrı tutulur; aynı anda birden fazla kişi kullanabilir, görseller karışmaz.
 - **Arka planda üretim:** "Üretimi Başlat"a bastıktan sonra iş sunucuda arka planda çalışır. Sayfayı yenilemek, başka bir şeye basmak veya sekmeyi kapatmak işi durdurmaz; geri döndüğünüzde kaldığı yerden görürsünüz.
 - **Batch işleri:** Google'a gönderildiği anda kaydedilir ve 20 saniyede bir kontrol edilir. Bitince görseller **otomatik indirilir** (tarayıcı kapalı olsa bile, uygulama çalıştığı sürece). Uygulama kapanıp açılırsa takip kaldığı yerden sürer. İstediğiniz an **İptal** edebilirsiniz.

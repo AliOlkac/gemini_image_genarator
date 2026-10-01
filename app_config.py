@@ -31,19 +31,41 @@ DEFAULT_OUTPUT_DIR = "outputs"
 # ---------------------------------------------------------------------------
 # Model / fiyat
 # ---------------------------------------------------------------------------
-# gemini-2.5-flash-image 2 Ekim 2026'da kapatıldı. Yerine kalıcı (GA) sürüm:
-# gemini-3.1-flash-image ("Nano Banana 2"). Önerilen gemini-3.1-flash-image-preview'un
-# resmi kapanış tarihi (25 Haziran 2026) geçtiği için preview kullanılmıyor.
+# Arayüzden seçilebilen görsel modelleri. Fiyatlar 1K görsel başına USD:
+# (standart, batch) — https://ai.google.dev/gemini-api/docs/pricing
+# Preview sürümlerin ayrı fiyatı yayınlanmıyor; GA sürümle aynı kabul edildi.
+IMAGE_MODELS = {
+    "gemini-3.1-flash-image": {
+        "label": "Nano Banana 2 — 3.1 Flash Image (önerilen)",
+        "prices": (0.067, 0.0335),       # 1120 token × $60/1M
+    },
+    "gemini-3-pro-image": {
+        "label": "Nano Banana Pro — 3 Pro Image (en kaliteli, 2 kat pahalı)",
+        "prices": (0.134, 0.067),        # 1120 token × $120/1M
+    },
+    "gemini-3.1-flash-lite-image": {
+        "label": "Nano Banana 2 Lite — 3.1 Flash-Lite Image (en ucuz)",
+        "prices": (0.0336, 0.0168),      # $30/1M görsel tokenı
+    },
+    "gemini-3.1-flash-image-preview": {
+        "label": "3.1 Flash Image Preview (deneme sürümü)",
+        "prices": (0.067, 0.0335),
+    },
+    "gemini-3-pro-image-preview": {
+        "label": "3 Pro Image Preview (deneme sürümü)",
+        "prices": (0.134, 0.067),
+    },
+    "gemini-2.5-flash-image": {
+        "label": "Nano Banana — 2.5 Flash Image (eski, 2 Ekim 2026'da kapanıyor)",
+        "prices": (0.039, 0.0195),       # 1290 token × $30/1M
+    },
+}
+# Varsayılan: kalıcı (GA) 3.1 Flash Image. gemini-2.5-flash-image kapatılıyor;
+# 3.1 preview'un resmi kapanış tarihi (25 Haziran 2026) geçti.
 MODEL_NAME = "gemini-3.1-flash-image"
 LEGACY_MODEL_NAME = "gemini-2.5-flash-image"
 
-# Görsel başına fiyat (USD): (standart, batch). Batch %50 indirimli.
-MODEL_PRICES = {
-    # 1K görsel = 1120 output token × $60/1M ≈ $0.067
-    "gemini-3.1-flash-image": (0.067, 0.0335),
-    # 1024px görsel = 1290 output token × $30/1M = $0.039
-    "gemini-2.5-flash-image": (0.039, 0.0195),
-}
+MODEL_PRICES = {model: info["prices"] for model, info in IMAGE_MODELS.items()}
 PRICE_PER_IMAGE_STANDARD, PRICE_PER_IMAGE_BATCH = MODEL_PRICES[MODEL_NAME]
 
 # Her HTTP isteği için üst süre (ms). Yoksa kopan bir bağlantı sonsuza kadar
@@ -64,6 +86,12 @@ API_KEY_ENV = "GEMINI_API_KEY"
 
 # .env.example, README ve start.ps1'deki şablon değerlerin parçaları.
 _PLACEHOLDER_TOKENS = ("YOUR_API_KEY", "YOUR_GEMINI_API_KEY", "API_KEY_HERE", "BURAYA")
+
+
+def model_label(model: str | None) -> str:
+    model = model or LEGACY_MODEL_NAME
+    info = IMAGE_MODELS.get(model)
+    return info["label"] if info else model
 
 
 def price_per_image(model: str | None, mode: str) -> float:
