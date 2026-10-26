@@ -389,6 +389,28 @@ def delete_unsaved_runs(owner: str) -> list[str]:
     return deleted
 
 
+DELETED_JOBS_PATH = DATA_DIR / "deleted_jobs.json"
+
+
+def deleted_job_names() -> set[str]:
+    """Silinmiş işlerin Google batch job adları: hesap taraması bunları geri getirmez."""
+    return set(_read_json(DELETED_JOBS_PATH) or [])
+
+
+def unsaved_imported_to_unsaved() -> int:
+    """
+    Tek seferlik düzeltme: önceden içe aktarılan işler yanlışlıkla "kaydedilmiş"
+    işaretleniyordu. Kullanıcının isim vermediği (hiç kaydetmediği) içe
+    aktarılmış işleri kaydedilmemiş yapar.
+    """
+    changed = 0
+    for run in list_runs():
+        if run.get("imported") and not run.get("title") and run.get("saved", True):
+            update_run(run["id"], lambda r: r.update(saved=False))
+            changed += 1
+    return changed
+
+
 def delete_run(run_id: str) -> bool:
     """
     İş kaydını ve o işe ait çıktı klasörünü KALICI olarak siler.
@@ -398,6 +420,9 @@ def delete_run(run_id: str) -> bool:
     """
     with _WRITE_LOCK:
         run = load_run(run_id)
+        job_name = ((run or {}).get("batch") or {}).get("job_name")
+        if job_name:
+            _atomic_write_json(DELETED_JOBS_PATH, sorted(deleted_job_names() | {job_name}))
         if run is not None:
             folder = Path(run.get("output_dir") or "")
             if folder.name == run_id and folder.is_dir():
@@ -535,8 +560,8 @@ def create_imported_run(
         "hidden": False,
         "imported": True,
         "model": model,
-        # Kurtarılan (parası ödenmiş) işler otomatik silinmesin.
-        "saved": True,
+        # Kurtarılan işler de kullanıcı "Kaydet" demedikçe geçici sayılır.
+        "saved": False,
         "title": None,
         "items": [],
         "batch": {

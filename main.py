@@ -241,6 +241,7 @@ def _delete_runs(run_ids: list[str]) -> None:
         st.session_state.pop(f"confirm_delete_{run_id}", None)
     st.session_state["select_all_runs"] = False
     st.session_state.pop("_confirm_bulk_delete", None)
+    st.session_state.pop("_confirm_cleanup", None)
     st.session_state["_list_notice"] = (
         f"{deleted} üretim ve klasörü silindi." if deleted else "Silinecek kayıt bulunamadı.",
         "🗑️",
@@ -1001,6 +1002,28 @@ if finished_runs:
 else:
     st.subheader("🖼️ Üretimler")
     st.caption("Henüz tamamlanan iş yok. Başlattığın işler bitince burada listelenir.")
+
+# Tüm kaydedilmemiş bitmiş işleri tek seferde silme (yalnızca görünen 10 değil, hepsi).
+cleanup_ids = [r["id"] for r in finished_runs if not storage.is_saved(r)]
+if cleanup_ids:
+    cleanup_size = sum(run_sizes.get(i, 0) for i in cleanup_ids)
+    st.button(
+        f"🧹 Kaydedilmemişlerin hepsini sil ({len(cleanup_ids)} iş · {_fmt_size(cleanup_size)})",
+        key="cleanup_unsaved",
+        on_click=_set_flag,
+        args=("_confirm_cleanup", True),
+        help="İsim verip 💾 Kaydet dediğin işlere dokunmaz.",
+    )
+    if st.session_state.get("_confirm_cleanup"):
+        st.warning(
+            f"**{len(cleanup_ids)} kaydedilmemiş üretim** ve klasörleri ({_fmt_size(cleanup_size)}) "
+            "bilgisayardan silinecek. Kaydettiğin işlere dokunulmaz. Geri alınamaz."
+        )
+        yes_col, no_col = st.columns(2)
+        yes_col.button("Evet, hepsini sil", key="cleanup_yes", type="primary", width="stretch",
+                       on_click=_delete_runs, args=(cleanup_ids,))
+        no_col.button("Vazgeç", key="cleanup_no", width="stretch",
+                      on_click=_set_flag, args=("_confirm_cleanup", False))
 
 list_notice = st.session_state.pop("_list_notice", None)
 if list_notice:

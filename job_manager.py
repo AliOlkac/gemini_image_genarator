@@ -515,7 +515,9 @@ class JobManager:
         )
 
         runs = storage.list_runs()
+        # Silinmiş işler de "bilinen" sayılır: tarama onları tekrar indirmesin.
         known_jobs = {(r.get("batch") or {}).get("job_name") for r in runs}
+        known_jobs |= storage.deleted_job_names()
         runs_by_id = {r["id"]: r for r in runs}
         counts = {"imported": 0, "relinked": 0, "skipped": 0}
 
@@ -577,6 +579,7 @@ class JobManager:
     # Uygulama yeniden başlatıldığında
     # -----------------------------------------------------------------------
     def _recover_after_restart(self) -> None:
+        storage.unsaved_imported_to_unsaved()
         for run in storage.list_runs():
             if run.get("status") not in storage.ACTIVE_STATUSES:
                 continue
