@@ -4,7 +4,7 @@
 Kullanıcının yerel makinesinde çalışan, Gemini 2.5 Flash Image modelini kullanarak "Batch API" üzerinden toplu görsel üreten bir araç yapmak.
 
 ## 🛠️ Teknik Gereksinimler
-- **Model:** `gemini-2.5-flash-image`
+- **Model:** `gemini-3.1-flash-image` (önceki `gemini-2.5-flash-image` 2 Ekim 2026'da kapatıldı)
 - **Yöntem:** Batch API (Maliyet avantajı için .jsonl tabanlı asenkron süreç).
 - **Dil:** Python (Backend), Streamlit veya Flask (Arayüz).
 - **Girdi:** 1 Referans Görsel (Master Image) + 1 Sabit Metin (Master Prompt) + Çoklu Satır (Varyasyonlar).

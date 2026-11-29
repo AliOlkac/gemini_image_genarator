@@ -92,7 +92,7 @@ class GeminiStandardHandler:
     ama güvenilirlik artar.
     """
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, model: str = MODEL_NAME) -> None:
         """
         Args:
             api_key: Gemini API anahtarı.
@@ -109,6 +109,8 @@ class GeminiStandardHandler:
             api_key=api_key,
             http_options=types.HttpOptions(timeout=HTTP_TIMEOUT_MS),
         )
+        # Hangi görsel modeliyle üretilecek (arayüzden seçilir, iş kaydında durur).
+        self.model = model
 
         # Master görsel: Files API yok; bellekte ham baytlar + MIME.
         self._master_image_bytes: bytes | None = None
@@ -218,13 +220,11 @@ class GeminiStandardHandler:
         # IMAGE tek başına çıktıyı görsele zorlar (metin üretimi devre dışı).
         # Kaynak: https://ai.google.dev/gemini-api/docs/image-generation
         response = self.client.models.generate_content(
-            model=MODEL_NAME,
+            model=self.model,
             contents=[user_content],
-            config=types.GenerateContentConfig(
-                response_modalities=["IMAGE"],
-                # Düşük sıcaklık: görsel üretimde daha tutarlı / daha az "metne kaçma"
-                temperature=0.4,
-            ),
+            # Sıcaklık bilerek ayarlanmıyor: Google, Gemini 3 modellerinde varsayılan
+            # (1.0) değerin korunmasını öneriyor; düşük değer döngü/kalite sorunu yapabilir.
+            config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
         )
 
         # ----- TEŞHİS ADIM 1: Prompt Feedback (input bloklandı mı?) -----
@@ -250,6 +250,8 @@ class GeminiStandardHandler:
         # Aynı zamanda finish_reason'ları topluyoruz - hiç görsel yoksa
         # bu listeyi hata mesajında göstereceğiz (teşhis için).
         finish_reasons: list[str] = []
+        final_images = []    # düşünce olmayan görseller
+        thought_images = []  # Gemini 3'ün "düşünürken" ürettiği ara görseller
 
         for candidate in response.candidates:
             # finish_reason: STOP (normal), SAFETY, MAX_TOKENS, RECITATION, OTHER
@@ -265,17 +267,23 @@ class GeminiStandardHandler:
                 inline = getattr(part, "inline_data", None)
                 if inline is None or not inline.data:
                     continue
+                if getattr(part, "thought", False):
+                    thought_images.append(inline)
+                else:
+                    final_images.append(inline)
 
-                # NOT: Standart API'de inline_data.data RAW BYTES gelir.
-                # async_saver base64 bekliyor → encode ediyoruz.
-                b64_str = base64.b64encode(inline.data).decode("utf-8")
-                mime = inline.mime_type or "image/png"
-
-                return ImagePayload(
-                    key=key,
-                    base64_data=b64_str,
-                    mime_type=mime,
-                )
+        # Sonuç görseli = düşünce olmayan SON görsel. Model yalnızca düşünce
+        # parçası döndürdüyse (Google: "düşüncedeki son görsel nihai görseldir")
+        # son ara görsele düşülür.
+        chosen = (final_images or thought_images or [None])[-1]
+        if chosen is not None:
+            # NOT: Standart API'de inline_data.data RAW BYTES gelir.
+            # async_saver base64 bekliyor → encode ediyoruz.
+            return ImagePayload(
+                key=key,
+                base64_data=base64.b64encode(chosen.data).decode("utf-8"),
+                mime_type=chosen.mime_type or "image/png",
+            )
 
         # ----- TEŞHİS ADIM 3: Görsel yok ama candidate var → niye? -----
         # finish_reason'a göre kullanıcıya AÇIKLAYICI mesaj

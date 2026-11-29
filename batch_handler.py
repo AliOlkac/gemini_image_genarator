@@ -1,7 +1,7 @@
 """
 batch_handler.py
 ================
-Gemini 2.5 Flash Image - Batch API iş akışını yöneten modül.
+Gemini görsel modeli - Batch API iş akışını yöneten modül.
 
 İŞ AKIŞI (Context.md kurallarına göre):
     1. Master görseli Files API'ye upload et    -> file_uri
@@ -95,7 +95,7 @@ class GeminiBatchHandler:
     yeni bir GeminiBatchHandler instance'ı oluşturmak en temiz yol.
     """
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, model: str = MODEL_NAME) -> None:
         """
         Args:
             api_key: Gemini API anahtarı (.env'den okunur).
@@ -114,6 +114,8 @@ class GeminiBatchHandler:
             api_key=api_key,
             http_options=types.HttpOptions(timeout=HTTP_TIMEOUT_MS),
         )
+        # Hangi görsel modeliyle üretilecek (arayüzden seçilir, iş kaydında durur).
+        self.model = model
 
         # State değişkenleri (sınıf bazlı; her instance kendi job'unu takip eder)
         self.master_file_uri: str | None = None      # Yüklenen master görselin URI'si
@@ -269,9 +271,9 @@ class GeminiBatchHandler:
                         ],
                         # Sadece IMAGE: TEXT+IMAGE bazen modelin yalnızca metin
                         # dönmesine yol açıyor. Standart mod ile aynı (IMAGE-only).
+                        # temperature bilerek yok: Gemini 3'te varsayılan (1.0) öneriliyor.
                         "generation_config": {
                             "response_modalities": ["IMAGE"],
-                            "temperature": 0.4,
                         },
                     },
                 }
@@ -315,7 +317,7 @@ class GeminiBatchHandler:
 
         # Batch job oluştur. src parametresi yüklenen JSONL'in adı.
         batch_job = self.client.batches.create(
-            model=MODEL_NAME,
+            model=self.model,
             src=uploaded.name,
             config={"display_name": display_name},
         )
@@ -458,20 +460,23 @@ class GeminiBatchHandler:
             return BatchItemResult(key=key, error=f"İstek başarısız: {message or 'detay yok'}")
 
         candidates = response.get("candidates") or []
+        final_images, thought_images = [], []
         for candidate in candidates:
             for part in (candidate.get("content") or {}).get("parts") or []:
                 # API hem snake_case hem camelCase kullanabiliyor (defansif okuma)
                 inline = part.get("inline_data") or part.get("inlineData")
                 if inline and inline.get("data"):
-                    mime = inline.get("mime_type") or inline.get("mimeType") or "image/png"
-                    return BatchItemResult(
-                        key=key,
-                        payload=ImagePayload(
-                            key=key,
-                            base64_data=inline["data"],
-                            mime_type=mime,
-                        ),
-                    )
+                    # Gemini 3 "düşünürken" ara görseller üretebilir (thought: true).
+                    (thought_images if part.get("thought") else final_images).append(inline)
+
+        # Sonuç = düşünce olmayan SON görsel; yoksa son ara görsel.
+        chosen = (final_images or thought_images or [None])[-1]
+        if chosen is not None:
+            mime = chosen.get("mime_type") or chosen.get("mimeType") or "image/png"
+            return BatchItemResult(
+                key=key,
+                payload=ImagePayload(key=key, base64_data=chosen["data"], mime_type=mime),
+            )
 
         # Görsel yok → standart moddaki ile aynı teşhis sırası
         feedback = response.get("prompt_feedback") or response.get("promptFeedback") or {}

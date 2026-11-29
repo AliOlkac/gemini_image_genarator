@@ -1,7 +1,7 @@
 """
 main.py
 =======
-Gemini 2.5 Flash Image Batcher - Streamlit Arayüzü.
+Gemini Image Batcher - Streamlit Arayüzü.
 
 MİMARİ (v3):
     - Arayüz formu gösterir ve iş kaydı oluşturur; üretimi job_manager ARKA PLANDA
@@ -37,12 +37,13 @@ import streamlit as st
 import storage
 from app_config import (
     DEFAULT_OUTPUT_DIR,
+    IMAGE_MODELS,
     MODEL_NAME,
-    PRICE_PER_IMAGE_BATCH,
-    PRICE_PER_IMAGE_STANDARD,
     get_api_key,
     key_fingerprint,
     mask_key,
+    model_label,
+    price_per_image,
     save_api_key,
 )
 from job_manager import HOSTNAME, PROCESS_TOKEN, get_manager
@@ -52,7 +53,7 @@ from job_manager import HOSTNAME, PROCESS_TOKEN, get_manager
 # Sayfa konfigürasyonu - tüm st.* çağrılarından ÖNCE gelmeli (Streamlit kuralı)
 # ---------------------------------------------------------------------------
 st.set_page_config(
-    page_title="Gemini 2.5 Flash Image Batcher",
+    page_title="Gemini Image Batcher",
     page_icon="🎨",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -95,6 +96,7 @@ FORM_DEFAULTS = {
     "max_workers": 3,
     "use_auto_prefix": True,
     "output_dir": DEFAULT_OUTPUT_DIR,
+    "model": MODEL_NAME,
 }
 # Aynı iş bu süre içinde tekrar başlatılırsa çift tıklama sayılır.
 DUPLICATE_WINDOW_SECONDS = 10
@@ -176,6 +178,8 @@ def _load_form_into_session(profile: dict) -> None:
         "widget_max_workers": int(min(5, max(1, int(form["max_workers"])))),
         "widget_auto_prefix": bool(form["use_auto_prefix"]),
         "widget_output_dir": str(form["output_dir"] or DEFAULT_OUTPUT_DIR),
+        # Listeden kaldırılmış bir model kayıtlıysa varsayılana dön.
+        "widget_model": form["model"] if form["model"] in IMAGE_MODELS else MODEL_NAME,
     }
     for widget_key, value in values.items():
         if switched or widget_key not in st.session_state:
@@ -195,6 +199,8 @@ def _load_run_into_form(run: dict) -> None:
     if variations:
         st.session_state["widget_variations"] = "\n".join(variations)
     st.session_state["widget_auto_prefix"] = bool(run.get("use_auto_prefix", True))
+    if run.get("model") in IMAGE_MODELS:
+        st.session_state["widget_model"] = run["model"]
 
     # Referans görselin kopyası iş klasöründe duruyor; profildeki görseli onunla değiştir.
     master_file = run.get("master_file")
@@ -235,9 +241,24 @@ def _delete_runs(run_ids: list[str]) -> None:
         st.session_state.pop(f"confirm_delete_{run_id}", None)
     st.session_state["select_all_runs"] = False
     st.session_state.pop("_confirm_bulk_delete", None)
-    st.session_state["_delete_notice"] = (
-        f"{deleted} üretim ve klasörü silindi." if deleted else "Silinecek kayıt bulunamadı."
+    st.session_state.pop("_confirm_cleanup", None)
+    st.session_state["_list_notice"] = (
+        f"{deleted} üretim ve klasörü silindi." if deleted else "Silinecek kayıt bulunamadı.",
+        "🗑️",
     )
+
+
+def _keep_run_callback(run_id: str) -> None:
+    """💾 Kaydet: işi kalıcı yapar (otomatik temizlikten korunur) ve adını yazar."""
+    run = storage.keep_run(run_id, st.session_state.get(f"title_{run_id}", ""))
+    if run is not None:
+        st.session_state["_list_notice"] = (f"“{storage.run_label(run)}” kaydedildi.", "💾")
+
+
+def _rename_run_callback(run_id: str) -> None:
+    run = storage.rename_run(run_id, st.session_state.get(f"title_{run_id}", ""))
+    if run is not None:
+        st.session_state["_list_notice"] = (f"İsim güncellendi: {storage.run_label(run)}", "✏️")
 
 
 def _remove_master_callback(slug: str) -> None:
@@ -250,7 +271,7 @@ def _remove_master_callback(slug: str) -> None:
 #                              PROFİL SEÇİMİ
 # ===========================================================================
 def _render_profile_picker() -> None:
-    st.title("🎨 Gemini 2.5 Flash Image Batcher")
+    st.title("🎨 Gemini Image Batcher")
     st.subheader("👤 Kim kullanıyor?")
     st.caption(
         "Her kullanıcının formu, referans görseli ve üretimleri ayrı tutulur. "
@@ -353,6 +374,19 @@ with st.sidebar:
     st.divider()
     st.subheader("🎯 Üretim Modu")
 
+    selected_model = st.selectbox(
+        "🖼️ Görsel modeli",
+        options=list(IMAGE_MODELS),
+        format_func=lambda m: IMAGE_MODELS[m]["label"],
+        key="widget_model",
+        help=(
+            "Fiyatlar 1K görsel başınadır; Batch modunda yarı fiyat. Pro en kaliteli ama "
+            "2 kat pahalı, Lite en ucuzu. Preview sürümler deneme amaçlıdır; Google her an "
+            "kapatabilir."
+        ),
+    )
+    std_price, batch_price = IMAGE_MODELS[selected_model]["prices"]
+
     api_mode = st.radio(
         label="Hangi API ile üretim yapılacak?",
         options=["standart", "batch"],
@@ -401,19 +435,18 @@ with st.sidebar:
 
     st.divider()
 
-    # FİYAT NOTU: Her görsel = 1290 output token × $30/1M = $0.039 (Standard).
-    # Batch %50 indirimle $0.0195/görsel.
+    # FİYAT NOTU: görsel başı fiyatlar app_config.MODEL_PRICES'ta (model bazında).
     if api_mode == "standart":
         st.success(
             "💡 **Standart API**\n\n"
             "- Anında sonuç (saniyeler)\n"
             "- Arka planda çalışır; sayfayı yenilemek işi durdurmaz\n"
-            f"- **~${PRICE_PER_IMAGE_STANDARD}/görsel** (tam fiyat)"
+            f"- **~${std_price}/görsel** (tam fiyat)"
         )
     else:
         st.warning(
             "⚠️ **Batch API**\n\n"
-            f"- **~${PRICE_PER_IMAGE_BATCH}/görsel** (%50 indirim)\n"
+            f"- **~${batch_price}/görsel** (%50 indirim)\n"
             "- Dakikalar - 24 saat arası sürebilir\n"
             "- Sayfayı kapatabilirsin; bitince otomatik indirilir"
         )
@@ -448,14 +481,14 @@ with st.sidebar:
                 else:
                     st.info("Takip edilmeyen yeni bir görsel batch işi bulunamadı.")
 
-    st.caption(f"Model: `{MODEL_NAME}`")
+    st.caption(f"Model: `{selected_model}`")
     st.caption("SDK: `google-genai`")
 
 
 # ===========================================================================
 #                                ANA SAYFA
 # ===========================================================================
-st.title("🎨 Gemini 2.5 Flash Image Batcher")
+st.title("🎨 Gemini Image Batcher")
 st.markdown(
     "Master görsel + Master prompt + Varyasyonlar ile toplu üretim. "
     "İşler arka planda çalışır; sayfayı yenilesen de kaldığı yerden görürsün."
@@ -540,8 +573,8 @@ with col_right:
     # --- CANLI MALİYET TAHMİNİ ---
     if variations_list:
         _variation_count = len(variations_list)
-        _cost_standard = _variation_count * PRICE_PER_IMAGE_STANDARD
-        _cost_batch = _variation_count * PRICE_PER_IMAGE_BATCH
+        _cost_standard = _variation_count * std_price
+        _cost_batch = _variation_count * batch_price
         _try_rate = 36  # Yaklaşık USD/TRY - değişebilir
 
         cost_col1, cost_col2 = st.columns(2)
@@ -561,8 +594,8 @@ with col_right:
             )
         # \$: markdown iki $ arasını LaTeX formülü sanıp metni bozuyordu.
         st.caption(
-            f"📊 Hesap: {_variation_count} görsel × \\${PRICE_PER_IMAGE_STANDARD} (Standard) "
-            f"veya × \\${PRICE_PER_IMAGE_BATCH} (Batch). Kur yaklaşık {_try_rate} TL/USD varsayımı. "
+            f"📊 Hesap ({selected_model}): {_variation_count} görsel × \\${std_price} (Standard) "
+            f"veya × \\${batch_price} (Batch). Kur yaklaşık {_try_rate} TL/USD varsayımı. "
             "Input token maliyeti dahil değil (yaklaşık \\$0.0002/görsel - negligible)."
         )
 
@@ -574,6 +607,7 @@ _form_values = {
     "max_workers": int(max_workers),
     "use_auto_prefix": bool(use_auto_prefix),
     "output_dir": output_dir,
+    "model": selected_model,
 }
 if (profile.get("form") or {}) != _form_values:
     storage.update_profile(profile["slug"], lambda p: p.update(form=_form_values))
@@ -585,6 +619,12 @@ st.divider()
 # Üretimi Başlat
 # ---------------------------------------------------------------------------
 run_mode = "standard" if api_mode == "standart" else "batch"
+unsaved_runs = storage.unsaved_finished_runs(profile["slug"])
+if unsaved_runs:
+    st.warning(
+        f"⚠️ Kaydedilmemiş {len(unsaved_runs)} üretim var. Yeni görev başlatınca "
+        "görselleriyle birlikte silinecek; saklamak istediklerini aşağıdan **💾 Kaydet** ile kaydet."
+    )
 start_button = st.button(
     f"🚀 Üretimi Başlat ({MODE_LABELS[run_mode]} Mod)",
     type="primary",
@@ -606,6 +646,7 @@ if start_button:
                 master_prompt.strip(),
                 "\n".join(variations_list),
                 str(use_auto_prefix),
+                selected_model,
                 profile["master"]["sha1"],
             ]).encode("utf-8")
         ).hexdigest()
@@ -620,6 +661,15 @@ if start_button:
         if duplicate:
             st.warning("Bu iş az önce başlatıldı; aşağıdaki 'Devam eden işler' bölümünden takip edebilirsin.")
         else:
+            # Kaydedilmemiş bitmiş işler yeni görevle birlikte silinir (devam edenlere dokunulmaz).
+            removed = storage.delete_unsaved_runs(profile["slug"])
+            for removed_id in removed:
+                st.session_state.pop(f"select_{removed_id}", None)
+                st.session_state.pop(f"title_{removed_id}", None)
+            if removed:
+                st.session_state["_list_notice"] = (
+                    f"Kaydedilmemiş {len(removed)} üretim silindi.", "🗑️"
+                )
             new_run = storage.create_run(
                 owner=profile["slug"],
                 mode=run_mode,
@@ -634,6 +684,7 @@ if start_button:
                 fingerprint=fingerprint,
                 host=HOSTNAME,
                 process_token=PROCESS_TOKEN,
+                model=selected_model,
             )
             manager.start_run(new_run, api_key)
             st.toast(
@@ -775,7 +826,8 @@ def _render_finished_run(run: dict, show_images_default: bool, size_bytes: int) 
     ok_count = sum(1 for i in items if i["status"] == "ok")
     unfinished = [i for i in items if i["status"] in ("failed", "cancelled")]
     failed = [i for i in items if i["status"] == "failed"]
-    price = PRICE_PER_IMAGE_BATCH if run["mode"] == "batch" else PRICE_PER_IMAGE_STANDARD
+    # Model alanı olmayan eski işler 2.5 ile (eski fiyattan) üretilmişti.
+    price = price_per_image(run.get("model"), run["mode"])
 
     size_text = _fmt_size(size_bytes)
     title = (
@@ -783,6 +835,9 @@ def _render_finished_run(run: dict, show_images_default: bool, size_bytes: int) 
         f"{MODE_LABELS[run['mode']]} · {ok_count}/{len(items)} görsel · {size_text} · "
         f"~${ok_count * price:.2f}"
     )
+    saved = storage.is_saved(run)
+    if not saved:
+        title += " · ⚠️ kaydedilmedi"
 
     # Prompt + varyasyon listesi görsellerin yanında da dursun (eski işlerde eksikse yaz).
     info_path = out_dir / storage.RUN_INFO_FILENAME
@@ -796,6 +851,36 @@ def _render_finished_run(run: dict, show_images_default: bool, size_bytes: int) 
         if run.get("error"):
             st.error(run["error"])
         st.caption(f"📁 `{out_dir}`")
+        st.caption(f"🖼️ Model: {model_label(run.get('model'))}")
+
+        # Kaydet (kaydedilmemişse) ya da ismi düzenle (kaydedilmişse).
+        name_col, action_col = st.columns([4, 1], vertical_alignment="bottom")
+        name_col.text_input(
+            "Görünen isim",
+            value=storage.run_label(run, 80),
+            key=f"title_{run['id']}",
+            max_chars=80,
+        )
+        if saved:
+            action_col.button(
+                "✏️ İsmi güncelle",
+                key=f"rename_{run['id']}",
+                width="stretch",
+                on_click=_rename_run_callback,
+                args=(run["id"],),
+            )
+        else:
+            action_col.button(
+                "💾 Kaydet",
+                key=f"keep_{run['id']}",
+                type="primary",
+                width="stretch",
+                on_click=_keep_run_callback,
+                args=(run["id"],),
+            )
+            st.caption(
+                "Kaydetmezsen yeni görev başlattığında bu üretim ve görselleri otomatik silinir."
+            )
 
         # Bu üretim neyle yapılmıştı? Prompt ve varyasyonlar burada.
         with st.container(border=True):
@@ -918,9 +1003,31 @@ else:
     st.subheader("🖼️ Üretimler")
     st.caption("Henüz tamamlanan iş yok. Başlattığın işler bitince burada listelenir.")
 
-delete_notice = st.session_state.pop("_delete_notice", None)
-if delete_notice:
-    st.toast(delete_notice, icon="🗑️")
+# Tüm kaydedilmemiş bitmiş işleri tek seferde silme (yalnızca görünen 10 değil, hepsi).
+cleanup_ids = [r["id"] for r in finished_runs if not storage.is_saved(r)]
+if cleanup_ids:
+    cleanup_size = sum(run_sizes.get(i, 0) for i in cleanup_ids)
+    st.button(
+        f"🧹 Kaydedilmemişlerin hepsini sil ({len(cleanup_ids)} iş · {_fmt_size(cleanup_size)})",
+        key="cleanup_unsaved",
+        on_click=_set_flag,
+        args=("_confirm_cleanup", True),
+        help="İsim verip 💾 Kaydet dediğin işlere dokunmaz.",
+    )
+    if st.session_state.get("_confirm_cleanup"):
+        st.warning(
+            f"**{len(cleanup_ids)} kaydedilmemiş üretim** ve klasörleri ({_fmt_size(cleanup_size)}) "
+            "bilgisayardan silinecek. Kaydettiğin işlere dokunulmaz. Geri alınamaz."
+        )
+        yes_col, no_col = st.columns(2)
+        yes_col.button("Evet, hepsini sil", key="cleanup_yes", type="primary", width="stretch",
+                       on_click=_delete_runs, args=(cleanup_ids,))
+        no_col.button("Vazgeç", key="cleanup_no", width="stretch",
+                      on_click=_set_flag, args=("_confirm_cleanup", False))
+
+list_notice = st.session_state.pop("_list_notice", None)
+if list_notice:
+    st.toast(list_notice[0], icon=list_notice[1])
 
 visible_count = st.session_state.get("_visible_runs", 10)
 visible_runs = finished_runs[:visible_count]

@@ -42,7 +42,7 @@ from google import genai
 from google.genai import types
 
 import storage
-from app_config import HTTP_TIMEOUT_MS, get_api_key, key_fingerprint
+from app_config import HTTP_TIMEOUT_MS, MODEL_NAME, get_api_key, key_fingerprint
 from async_saver import ImagePayload
 from batch_handler import BatchItemResult, GeminiBatchHandler
 from standard_handler import GeminiStandardHandler, StandardProgress
@@ -212,7 +212,7 @@ class JobManager:
                 storage.update_run(run_id, cancel_before_start)
                 return
 
-            handler = GeminiStandardHandler(api_key=api_key)
+            handler = GeminiStandardHandler(api_key=api_key, model=run.get("model") or MODEL_NAME)
             handler.upload_master_image(Path(run["output_dir"]) / run["master_file"])
             items_by_index = {item["index"]: item for item in run["items"]}
 
@@ -290,7 +290,7 @@ class JobManager:
                 storage.update_run(run_id, cancel_before_submit)
                 return
 
-            handler = GeminiBatchHandler(api_key=api_key)
+            handler = GeminiBatchHandler(api_key=api_key, model=run.get("model") or MODEL_NAME)
             handler.upload_master_image(Path(run["output_dir"]) / run["master_file"])
 
             # JSONL her iş için ayrı geçici dosyada (eskiden proje kökündeki tek
@@ -515,7 +515,9 @@ class JobManager:
         )
 
         runs = storage.list_runs()
+        # Silinmiş işler de "bilinen" sayılır: tarama onları tekrar indirmesin.
         known_jobs = {(r.get("batch") or {}).get("job_name") for r in runs}
+        known_jobs |= storage.deleted_job_names()
         runs_by_id = {r["id"]: r for r in runs}
         counts = {"imported": 0, "relinked": 0, "skipped": 0}
 
@@ -549,6 +551,7 @@ class JobManager:
                 state=state,
                 job_created_at=job.create_time.timestamp() if job.create_time else None,
                 key_fp=fp,
+                model=(job.model or "").replace("models/", "") or None,
             )
             counts["imported"] += 1
 
@@ -576,6 +579,7 @@ class JobManager:
     # Uygulama yeniden başlatıldığında
     # -----------------------------------------------------------------------
     def _recover_after_restart(self) -> None:
+        storage.unsaved_imported_to_unsaved()
         for run in storage.list_runs():
             if run.get("status") not in storage.ACTIVE_STATUSES:
                 continue

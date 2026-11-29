@@ -1,6 +1,6 @@
 # Gemini Image Generator (Streamlit)
 
-`gemini-2.5-flash-image` ile toplu görsel üretimi: **Standart API** (anında) veya **Batch API** (daha ucuz, gecikmeli). Arayüz **Streamlit**.
+`gemini-3.1-flash-image` (Nano Banana 2) ile toplu görsel üretimi: **Standart API** (anında) veya **Batch API** (daha ucuz, gecikmeli). Arayüz **Streamlit**.
 
 ---
 
@@ -97,11 +97,13 @@ Tarayıcıda genelde `http://localhost:8501` açılır. Windows'ta `start.bat` d
 
 ## Nasıl çalışır?
 
+- **Model seçimi:** Sol menüdeki **🖼️ Görsel modeli** kutusundan modeli seçin: 3.1 Flash Image (önerilen), 3 Pro Image (en kaliteli, 2 kat pahalı), 3.1 Flash-Lite Image (en ucuz), bunların preview sürümleri ve kapanmakta olan 2.5 Flash Image. Maliyet tahmini seçilen modele göre hesaplanır; her işin hangi modelle üretildiği iş detayında ve `_bilgi.txt`'de yazar.
 - **Kullanıcı seçimi:** Açılışta isminizi seçin ya da yeni kullanıcı oluşturun. Her kullanıcının formu, referans görseli ve üretimleri ayrı tutulur; aynı anda birden fazla kişi kullanabilir, görseller karışmaz.
 - **Arka planda üretim:** "Üretimi Başlat"a bastıktan sonra iş sunucuda arka planda çalışır. Sayfayı yenilemek, başka bir şeye basmak veya sekmeyi kapatmak işi durdurmaz; geri döndüğünüzde kaldığı yerden görürsünüz.
 - **Batch işleri:** Google'a gönderildiği anda kaydedilir ve 20 saniyede bir kontrol edilir. Bitince görseller **otomatik indirilir** (tarayıcı kapalı olsa bile, uygulama çalıştığı sürece). Uygulama kapanıp açılırsa takip kaldığı yerden sürer. İstediğiniz an **İptal** edebilirsiniz.
 - **Kurtarma:** Eski sürümde sayfa kapandığı için sonucu indirilmemiş batch işleri için sol menüdeki **🔎 Hesaptaki batch işlerini tara** butonunu kullanın.
-- **Geçmiş üretimler:** Her iş, master prompt'un ilk virgüle kadarki kısmıyla isimlendirilir; yanında tarih, görsel sayısı ve kapladığı yer görünür. Açtığınızda prompt'un tamamını ve varyasyon tablosunu (durum + dosya adı) görürsünüz. **🗑️ Sil** ile bir üretimi görselleriyle birlikte kalıcı olarak kaldırabilirsiniz. Her işin solundaki kutucukları (ya da **Tümünü seç**) işaretleyip birden fazla üretimi tek seferde de silebilirsiniz. Her iki durumda da önce ne silineceği gösterilir; onaylarsanız klasör bilgisayardan kaldırılır.
+- **Kaydet:** Biten bir iş önce *kaydedilmemiş* olarak listelenir. Saklamak istediğini isim verip **💾 Kaydet** ile kaydedin. Kaydetmeden yeni görev başlatırsanız, bitmiş ve kaydedilmemiş işler görselleriyle birlikte otomatik silinir (Google'da hâlâ devam eden batch işlerine dokunulmaz). Kaydedilmiş işlerin adını **✏️ İsmi güncelle** ile değiştirebilirsiniz.
+- **Geçmiş üretimler:** Her iş, verdiğiniz isimle ya da master prompt'un ilk virgüle kadarki kısmıyla isimlendirilir; yanında tarih, görsel sayısı ve kapladığı yer görünür. Açtığınızda prompt'un tamamını ve varyasyon tablosunu (durum + dosya adı) görürsünüz. **🗑️ Sil** ile bir üretimi görselleriyle birlikte kalıcı olarak kaldırabilirsiniz. Her işin solundaki kutucukları (ya da **Tümünü seç**) işaretleyip birden fazla üretimi tek seferde de silebilirsiniz. Her iki durumda da önce ne silineceği gösterilir; onaylarsanız klasör bilgisayardan kaldırılır.
 - **Başarısızlar:** Her varyasyonun hata sebebi listede görünür; "Tamamlanmayanları forma aktar" ile tekrar deneyebilirsiniz.
 
 ---
@@ -122,6 +124,7 @@ Tarayıcıda genelde `http://localhost:8501` açılır. Windows'ta `start.bat` d
 |-------|------------|
 | `streamlit` tanınmıyor | `Activate.ps1` ile venv açık mı kontrol edin; `python -m pip install -r requirements.txt` tekrar. |
 | `Uygulama Denetimi ilkesi bu dosyayı engelledi` | Windows, venv içindeki `pip.exe` / `streamlit.exe` kısayollarını engelliyor. Komutları `.\.venv\Scripts\python.exe -m pip ...` ve `.\.venv\Scripts\python.exe -m streamlit run main.py` şeklinde çalıştırın. |
+| `402 ... prepayment credits are depleted` | AI Studio → **Billing**'de Prepay bakiyesi 0 veya eksi. Hediye/Google Cloud kredileri yalnızca Prepay bakiyesi artıdayken kullanılır; **Buy credits** ile yükleyin (eksi bakiye yüklemeden düşülür). |
 | `429 RESOURCE_EXHAUSTED` | Ücretsiz kota / dakikalık limit; AI Studio’da plan ve limitlere bakın; eşzamanlı istek sayısını düşürün. |
 | API key hatası | `.env` dosyası proje kökünde mi, değişken adı tam `GEMINI_API_KEY` mi; Streamlit’i yeniden başlatın. |
 

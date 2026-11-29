@@ -39,7 +39,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from app_config import DATA_DIR, PROJECT_ROOT
+from app_config import DATA_DIR, LEGACY_MODEL_NAME, MODEL_NAME, PROJECT_ROOT
 
 PROFILES_DIR = DATA_DIR / "profiles"
 RUNS_DIR = DATA_DIR / "runs"
@@ -169,7 +169,13 @@ def image_filename(index: int, variation: str, mime_type: str) -> str:
 
 
 def run_label(run: dict, max_len: int = 60) -> str:
-    """İşin listede görünecek adı: master prompt'un ilk virgüle kadarki kısmı."""
+    """
+    İşin listede görünecek adı: kullanıcı isim verdiyse o, yoksa master
+    prompt'un ilk virgüle kadarki kısmı.
+    """
+    title = " ".join((run.get("title") or "").split())
+    if title:
+        return title if len(title) <= max_len else title[:max_len].rstrip() + "…"
     prompt = " ".join((run.get("master_prompt") or "").split())
     name = prompt.split(",")[0].strip()
     if len(name) > max_len:
@@ -336,6 +342,75 @@ def list_runs(owner: str | None = None) -> list[dict]:
     return runs
 
 
+def is_saved(run: dict) -> bool:
+    """Bu özellikten önce oluşturulmuş işlerde alan yok: onlar kaydedilmiş sayılır."""
+    return bool(run.get("saved", True))
+
+
+def _clean_title(title: str | None) -> str | None:
+    cleaned = " ".join((title or "").split())[:80]
+    return cleaned or None
+
+
+def keep_run(run_id: str, title: str | None) -> dict | None:
+    """İşi kalıcı olarak kaydeder (otomatik temizlikten korunur) ve adını ayarlar."""
+    def apply(r: dict) -> None:
+        r["saved"] = True
+        r["title"] = _clean_title(title)
+
+    run = update_run(run_id, apply)
+    if run is not None:
+        write_run_info(run)
+    return run
+
+
+def rename_run(run_id: str, title: str | None) -> dict | None:
+    """Kaydedilmiş bir işin görünen adını değiştirir (boş bırakılırsa otomatik ada döner)."""
+    run = update_run(run_id, lambda r: r.update(title=_clean_title(title)))
+    if run is not None:
+        write_run_info(run)
+    return run
+
+
+def unsaved_finished_runs(owner: str) -> list[dict]:
+    """Bitmiş ama kaydedilmemiş işler. Devam eden işler (ör. bekleyen batch) dahil değil."""
+    return [
+        r for r in list_runs(owner=owner)
+        if r.get("status") in FINISHED_STATUSES and not is_saved(r)
+    ]
+
+
+def delete_unsaved_runs(owner: str) -> list[str]:
+    """Yeni görev başlarken çağrılır: kaydedilmemiş bitmiş işleri klasörleriyle siler."""
+    deleted = []
+    for run in unsaved_finished_runs(owner):
+        if delete_run(run["id"]):
+            deleted.append(run["id"])
+    return deleted
+
+
+DELETED_JOBS_PATH = DATA_DIR / "deleted_jobs.json"
+
+
+def deleted_job_names() -> set[str]:
+    """Silinmiş işlerin Google batch job adları: hesap taraması bunları geri getirmez."""
+    return set(_read_json(DELETED_JOBS_PATH) or [])
+
+
+def unsaved_imported_to_unsaved() -> int:
+    """
+    Tek seferlik düzeltme: önceden içe aktarılan işler yanlışlıkla "kaydedilmiş"
+    işaretleniyordu. Kullanıcının isim vermediği (hiç kaydetmediği) içe
+    aktarılmış işleri kaydedilmemiş yapar.
+    """
+    changed = 0
+    for run in list_runs():
+        if run.get("imported") and not run.get("title") and run.get("saved", True):
+            update_run(run["id"], lambda r: r.update(saved=False))
+            changed += 1
+    return changed
+
+
 def delete_run(run_id: str) -> bool:
     """
     İş kaydını ve o işe ait çıktı klasörünü KALICI olarak siler.
@@ -345,6 +420,9 @@ def delete_run(run_id: str) -> bool:
     """
     with _WRITE_LOCK:
         run = load_run(run_id)
+        job_name = ((run or {}).get("batch") or {}).get("job_name")
+        if job_name:
+            _atomic_write_json(DELETED_JOBS_PATH, sorted(deleted_job_names() | {job_name}))
         if run is not None:
             folder = Path(run.get("output_dir") or "")
             if folder.name == run_id and folder.is_dir():
@@ -387,6 +465,7 @@ def create_run(
     fingerprint: str,
     host: str,
     process_token: str,
+    model: str = MODEL_NAME,
 ) -> dict:
     """
     Yeni iş kaydı + iş klasörü oluşturur. Master görselin bir kopyası iş
@@ -422,6 +501,10 @@ def create_run(
         "error": None,
         "hidden": False,
         "imported": False,
+        "model": model,
+        # Kullanıcı "Kaydet"e basana kadar geçici: yeni görev başlatılınca silinir.
+        "saved": False,
+        "title": None,
         "items": [
             {
                 "index": i,
@@ -447,6 +530,7 @@ def create_imported_run(
     state: str,
     job_created_at: float | None,
     key_fp: str,
+    model: str | None = None,
 ) -> dict:
     """
     Google hesabında bulunan ama bu uygulamanın takip etmediği bir batch job
@@ -475,6 +559,10 @@ def create_imported_run(
         "error": None,
         "hidden": False,
         "imported": True,
+        "model": model,
+        # Kurtarılan işler de kullanıcı "Kaydet" demedikçe geçici sayılır.
+        "saved": False,
+        "title": None,
         "items": [],
         "batch": {
             "job_name": job_name,
@@ -524,11 +612,13 @@ def run_info_text(run: dict) -> str:
     status = _RUN_STATUS_TR.get(run.get("status"), run.get("status", "?"))
 
     lines = [
-        "Gemini 2.5 Flash Image Batcher — üretim bilgisi",
+        "Gemini Image Batcher — üretim bilgisi",
         "=" * 50,
+        f"Ad             : {run_label(run, 80)}",
         f"Kullanıcı      : {run.get('owner', '?')}",
         f"Tarih          : {created_str}",
         f"Mod            : {mode}",
+        f"Model          : {run.get('model') or LEGACY_MODEL_NAME}",
         f"Durum          : {status} ({ok_count}/{len(items)} görsel)",
         f"Otomatik önek  : {'açık' if run.get('use_auto_prefix') else 'kapalı'}",
         f"İş kimliği     : {run.get('id', '?')}",
